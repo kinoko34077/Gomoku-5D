@@ -62,6 +62,16 @@ function applyMoveToCell(cell: CellState, player: Player, maxPhases: number): vo
 
 }
 
+function simulateCell(cell: CellState, player: Player, maxPhases: number): CellState {
+  const simulatedCell: CellState = {
+    phase: cell.phase,
+    lastPlayer: cell.lastPlayer,
+    streak: { ...cell.streak },
+  };
+  applyMoveToCell(simulatedCell, player, maxPhases);
+  return simulatedCell;
+}
+
 // Share untouched cells only inside this synchronous, read-only win check.
 export function checkSimulatedMoveWin(
   board: Board,
@@ -74,14 +84,7 @@ export function checkSimulatedMoveWin(
   const simulatedBoard = board.slice();
   simulatedBoard[x] = board[x].slice();
   simulatedBoard[x][y] = board[x][y].slice();
-  const cell = board[x][y][z];
-  const simulatedCell: CellState = {
-    phase: cell.phase,
-    lastPlayer: cell.lastPlayer,
-    streak: { ...cell.streak },
-  };
-  applyMoveToCell(simulatedCell, player, settings.maxPhases);
-  simulatedBoard[x][y][z] = simulatedCell;
+  simulatedBoard[x][y][z] = simulateCell(board[x][y][z], player, settings.maxPhases);
   return checkWin(simulatedBoard, settings, player);
 }
 
@@ -253,6 +256,52 @@ export function checkWin(
   }
 
   return null;
+}
+
+// This predicate belongs to one synchronous AI decision; the board and settings
+// must remain unchanged for its lifetime. Only the acting player's win matters.
+export function createSimulatedMoveWinPredicate(
+  board: Board,
+  settings: GameSettings,
+): (x: number, y: number, z: number, player: Player) => boolean {
+  // Win existence (unlike winner attribution in Model A) is independent of
+  // activePlayer. Preserve full-scan adjudication for already-winning boards.
+  if (checkWin(board, settings, 'white') !== null) {
+    return (x, y, z, player) =>
+      checkSimulatedMoveWin(board, x, y, z, player, settings)?.winner === player;
+  }
+
+  const size = board.length;
+  const length = settings.winLength;
+  return (x, y, z, player) => {
+    const cell = simulateCell(board[x][y][z], player, settings.maxPhases);
+    if (cell.streak[player] >= settings.streakWinLength) return true;
+
+    // A previously non-winning board can acquire a line win only on a line
+    // containing the changed cell. In A such a win belongs to the acting
+    // player; in B every winning line must share the changed cell's owner.
+    for (const [dx, dy, dz] of DIRECTIONS) {
+      for (let offset = 0; offset < length; offset++) {
+        const sx = x - offset * dx;
+        const sy = y - offset * dy;
+        const sz = z - offset * dz;
+        if (isOutOfBounds(sx, sy, sz, size) ||
+            isOutOfBounds(sx + (length - 1) * dx, sy + (length - 1) * dy,
+              sz + (length - 1) * dz, size)) continue;
+        const coords: Coordinate[] = [];
+        const cells: CellState[] = [];
+        for (let i = 0; i < length; i++) {
+          const cx = sx + i * dx;
+          const cy = sy + i * dy;
+          const cz = sz + i * dz;
+          coords.push([cx, cy, cz]);
+          cells.push(i === offset ? cell : board[cx][cy][cz]);
+        }
+        if (evaluateLineWin(cells, coords, settings, player).length > 0) return true;
+      }
+    }
+    return false;
+  };
 }
 
 export interface Threat {
