@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyBoard, makeMove, checkWin, evaluateLineWin } from './gameLogic';
+import { createEmptyBoard, makeMove, checkWin, evaluateLineWin, checkSimulatedMoveWin } from './gameLogic';
 import { DEFAULT_GAME_SETTINGS, type Board, type GameSettings, type Player } from './types';
 
 const TEST_SETTINGS: GameSettings = {
@@ -268,4 +268,55 @@ describe('Phase Gomoku 5D Engine Tests', () => {
       expect(win?.type).toBe('streak');
     });
   }
+});
+
+describe('AI simulated move win checks', () => {
+  it('matches full-board simulation for both models and players without mutating any cell', () => {
+    for (const maxPhases of [3, 10]) {
+      const size = 5;
+      const empty = createEmptyBoard(size);
+      let mixed = createEmptyBoard(size);
+      for (let i = 0; i < 30; i++) {
+        mixed = makeMove(mixed, i % 5, Math.floor(i / 5) % 5, (i * 3) % 5,
+          i % 2 === 0 ? 'white' : 'black', maxPhases);
+      }
+      let streak = mixed;
+      for (let i = 0; i < 4; i++) {
+        streak = makeMove(streak, 4, 4, 4, 'white', maxPhases);
+      }
+      let line = createEmptyBoard(size);
+      for (let x = 0; x < 4; x++) {
+        line = makeMove(line, x, 0, 0, 'black', maxPhases);
+      }
+      const terminal = makeMove(line, 4, 0, 0, 'black', maxPhases);
+      for (const board of [empty, mixed, streak, line, terminal]) {
+        const before = JSON.stringify(board);
+        for (const plane of board) {
+          for (const row of plane) {
+            for (const cell of row) {
+              Object.freeze(cell.streak);
+              Object.freeze(cell);
+            }
+            Object.freeze(row);
+          }
+          Object.freeze(plane);
+        }
+        Object.freeze(board);
+        for (const model of ['A', 'B'] as const) {
+          const settings = { ...settingsFor(model), maxPhases };
+          for (const player of ['white', 'black'] as const) {
+            for (let x = 0; x < size; x++) {
+              for (let y = 0; y < size; y++) {
+                for (let z = 0; z < size; z++) {
+                  expect(checkSimulatedMoveWin(board, x, y, z, player, settings))
+                    .toEqual(checkWin(makeMove(board, x, y, z, player, maxPhases), settings, player));
+                }
+              }
+            }
+          }
+        }
+        expect(JSON.stringify(board)).toBe(before);
+      }
+    }
+  });
 });

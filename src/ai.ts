@@ -1,5 +1,5 @@
 import type { Board, Coordinate, Player, GameSettings } from './types';
-import { makeMove, checkWin, DIRECTIONS, isOutOfBounds } from './gameLogic';
+import { checkSimulatedMoveWin, DIRECTIONS, isOutOfBounds } from './gameLogic';
 
 // Evaluate all coordinates and find the best move for the AI player
 export function computeBestMove(
@@ -44,16 +44,14 @@ export function computeBestMove(
         }
 
         // Simulate move to evaluate 5-in-a-row wins
-        const simulatedBoard = makeMove(board, x, y, z, aiPlayer, settings.maxPhases);
-        const winInfo = checkWin(simulatedBoard, settings, aiPlayer);
+        const winInfo = checkSimulatedMoveWin(board, x, y, z, aiPlayer, settings);
 
         if (winInfo && winInfo.winner === aiPlayer) {
           score += 50000; // Completes 5-in-a-row (XYZ or Phase win)
         }
 
         // Simulate opponent move to check if we need to block their 5-in-a-row win
-        const simulatedOpponentBoard = makeMove(board, x, y, z, humanPlayer, settings.maxPhases);
-        const opponentWinInfo = checkWin(simulatedOpponentBoard, settings, humanPlayer);
+        const opponentWinInfo = checkSimulatedMoveWin(board, x, y, z, humanPlayer, settings);
 
         if (opponentWinInfo && opponentWinInfo.winner === humanPlayer) {
           score += 25000; // Block opponent's 5-in-a-row win
