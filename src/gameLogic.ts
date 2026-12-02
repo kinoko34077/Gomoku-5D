@@ -41,7 +41,11 @@ export function makeMove(
     ),
   );
 
-  const cell = newBoard[x][y][z];
+  applyMoveToCell(newBoard[x][y][z], player, maxPhases);
+  return newBoard;
+}
+
+function applyMoveToCell(cell: CellState, player: Player, maxPhases: number): void {
   const previousPlayer = cell.lastPlayer;
   const isFirstPlacement = previousPlayer === null && cell.streak.white === 0 && cell.streak.black === 0;
 
@@ -56,7 +60,29 @@ export function makeMove(
     cell.streak[player] = 1;
   }
 
-  return newBoard;
+}
+
+// Share untouched cells only inside this synchronous, read-only win check.
+export function checkSimulatedMoveWin(
+  board: Board,
+  x: number,
+  y: number,
+  z: number,
+  player: Player,
+  settings: GameSettings,
+): WinInfo | null {
+  const simulatedBoard = board.slice();
+  simulatedBoard[x] = board[x].slice();
+  simulatedBoard[x][y] = board[x][y].slice();
+  const cell = board[x][y][z];
+  const simulatedCell: CellState = {
+    phase: cell.phase,
+    lastPlayer: cell.lastPlayer,
+    streak: { ...cell.streak },
+  };
+  applyMoveToCell(simulatedCell, player, settings.maxPhases);
+  simulatedBoard[x][y][z] = simulatedCell;
+  return checkWin(simulatedBoard, settings, player);
 }
 
 export const DIRECTIONS: Coordinate[] = [
