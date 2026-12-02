@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyBoard, makeMove, checkWin, evaluateLineWin, checkSimulatedMoveWin } from './gameLogic';
+import { createEmptyBoard, makeMove, checkWin, evaluateLineWin, checkSimulatedMoveWin, createSimulatedMoveWinPredicate } from './gameLogic';
 import { DEFAULT_GAME_SETTINGS, type Board, type GameSettings, type Player } from './types';
 
 const TEST_SETTINGS: GameSettings = {
@@ -318,5 +318,80 @@ describe('AI simulated move win checks', () => {
         expect(JSON.stringify(board)).toBe(before);
       }
     }
+  });
+});
+
+describe('AI localized own-win predicate', () => {
+  it('retains the existing phase when claiming an occupied cell', () => {
+    const settings = { ...settingsFor('B'), boardSize: 5, winLength: 3 };
+    const board = createEmptyBoard(5);
+    for (const x of [0, 2]) {
+      board[x][0][0] = { phase: 2, lastPlayer: 'white', streak: { white: 1, black: 0 } };
+    }
+    board[1][0][0] = { phase: 1, lastPlayer: 'black', streak: { white: 0, black: 1 } };
+    expect(checkWin(board, settings, 'white')).toBeNull();
+    const wins = createSimulatedMoveWinPredicate(board, settings);
+    expect(wins(1, 0, 0, 'white')).toBe(true);
+    expect(wins(1, 0, 0, 'black')).toBe(false);
+  });
+
+  it('matches the full adjudicator across seeded nonterminal and terminal boards', () => {
+    let seed = 0x13579bdf;
+    const next = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    let nonterminal = 0;
+    let terminal = 0;
+    let winningMoves = 0;
+    let losingMoves = 0;
+    for (let sample = 0; sample < 120; sample++) {
+      const size = 5 + sample % 2;
+      const settings: GameSettings = {
+        ...settingsFor(sample % 2 === 0 ? 'A' : 'B'),
+        boardSize: size,
+        maxPhases: 2 + sample % 9,
+        winLength: 3 + sample % 3,
+        streakWinLength: 3 + sample % 7,
+      };
+      const board = createEmptyBoard(size);
+      const density = [0.05, 0.25, 0.55, 0.9][sample % 4];
+      for (const plane of board) {
+        for (const row of plane) {
+          for (const cell of row) {
+            if (next() < density) {
+              const player: Player = next() < 0.5 ? 'white' : 'black';
+              cell.lastPlayer = player;
+              cell.phase = Math.floor(next() * settings.maxPhases);
+              cell.streak[player] = 1 + Math.floor(next() * (settings.streakWinLength - 1));
+            }
+            Object.freeze(cell.streak);
+            Object.freeze(cell);
+          }
+          Object.freeze(row);
+        }
+        Object.freeze(plane);
+      }
+      Object.freeze(board);
+      if (checkWin(board, settings, 'white')) terminal++;
+      else nonterminal++;
+      const wins = createSimulatedMoveWinPredicate(board, settings);
+      for (let candidate = 0; candidate < 16; candidate++) {
+        const x = Math.floor(next() * size);
+        const y = Math.floor(next() * size);
+        const z = Math.floor(next() * size);
+        for (const player of ['white', 'black'] as const) {
+          const expected = checkWin(makeMove(board, x, y, z, player, settings.maxPhases),
+            settings, player)?.winner === player;
+          expect(wins(x, y, z, player)).toBe(expected);
+          if (expected) winningMoves++;
+          else losingMoves++;
+        }
+      }
+    }
+    expect(nonterminal).toBeGreaterThan(0);
+    expect(terminal).toBeGreaterThan(0);
+    expect(winningMoves).toBeGreaterThan(0);
+    expect(losingMoves).toBeGreaterThan(0);
   });
 });
