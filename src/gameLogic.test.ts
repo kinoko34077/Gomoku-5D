@@ -248,6 +248,36 @@ describe('Phase Gomoku 5D Engine Tests', () => {
     expect(checkWin(board, settingsFor('B'), 'white')).toBeNull();
   });
 
+  it('Model B keeps the first opposing win as fallback but prefers a later active-player win', () => {
+    const modelB = settingsFor('B');
+    const board = createEmptyBoard(modelB.boardSize);
+    // Leave empty starting cells before the later winning lines.
+    for (let z = 1; z <= 5; z++) {
+      board[0][0][z] = { phase: 2, lastPlayer: 'black', streak: { white: 0, black: 1 } };
+      board[1][0][z] = { phase: 3, lastPlayer: 'white', streak: { white: 1, black: 0 } };
+    }
+    const blackCoords = Array.from({ length: 5 }, (_, z) => [0, 0, z + 1]);
+    const whiteCoords = Array.from({ length: 5 }, (_, z) => [1, 0, z + 1]);
+    expect(checkWin(board, modelB, 'white')).toMatchObject({ type: 'phase_same', winner: 'white', cells: whiteCoords });
+    expect(checkWin(board, modelB, 'black')).toMatchObject({ type: 'phase_same', winner: 'black', cells: blackCoords });
+
+    board[1][0][3] = createEmptyBoard(1)[0][0][0];
+    expect(checkWin(board, modelB, 'white')).toMatchObject({ type: 'phase_same', winner: 'black', cells: blackCoords });
+  });
+
+  it('Model A retains the first XYZ fallback when no phase line exists', () => {
+    const modelA = settingsFor('A');
+    const board = createEmptyBoard(modelA.boardSize);
+    const phases = [0, 2, 4, 6, 8];
+    for (let z = 1; z <= 5; z++) {
+      board[0][0][z] = { phase: phases[z - 1], lastPlayer: 'white', streak: { white: 1, black: 0 } };
+      board[1][0][z] = { phase: phases[z - 1], lastPlayer: 'black', streak: { white: 0, black: 1 } };
+    }
+    expect(checkWin(board, modelA, 'white')).toMatchObject({
+      type: 'xyz', winner: 'white', cells: Array.from({ length: 5 }, (_, z) => [0, 0, z + 1]),
+    });
+  });
+
   for (const lineWinModel of ['A', 'B'] as const) {
     it(`should prioritize streak over line wins in Model ${lineWinModel}`, () => {
       let board = createEmptyBoard(settings.boardSize);

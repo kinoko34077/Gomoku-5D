@@ -220,11 +220,13 @@ export function checkWin(
     }
   }
 
-  const lineWins: WinInfo[] = [];
+  let firstLineWin: WinInfo | null = null;
 
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       for (let z = 0; z < size; z++) {
+        // Every winning line must have an occupied first cell.
+        if (board[x][y][z].lastPlayer === null) continue;
         for (const [dx, dy, dz] of DIRECTIONS) {
           const endX = x + (lineLength - 1) * dx;
           const endY = y + (lineLength - 1) * dy;
@@ -241,21 +243,19 @@ export function checkWin(
             cells.push(board[cx][cy][cz]);
           }
 
-          lineWins.push(...evaluateLineWin(cells, lineCoords, settings, activePlayer));
+          for (const win of evaluateLineWin(cells, lineCoords, settings, activePlayer)) {
+            // The first preferred win in scan order cannot be superseded.
+            if (settings.lineWinModel === 'A'
+              ? win.type === 'phase_same' || win.type === 'phase_seq'
+              : win.winner === activePlayer) return win;
+            firstLineWin ??= win;
+          }
         }
       }
     }
   }
 
-  if (lineWins.length > 0) {
-    if (settings.lineWinModel === 'A') {
-      return lineWins.find(win => win.type === 'phase_same' || win.type === 'phase_seq') ?? lineWins[0];
-    }
-    const ownWin = lineWins.find(win => win.winner === activePlayer);
-    return ownWin || lineWins[0];
-  }
-
-  return null;
+  return firstLineWin;
 }
 
 // This predicate belongs to one synchronous AI decision; the board and settings
