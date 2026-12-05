@@ -1,0 +1,19 @@
+{
+  "apps": [
+    {
+      "entry": "index.html",
+      "svg": "app-icon.svg",
+      "touch": "apple-touch-icon.png",
+      "png192": "icon-192.png",
+      "png512": "icon-512.png",
+      "manifest": "manifest.webmanifest",
+      "createManifest": {
+        "name": "5D Gomoku",
+        "short_name": "5D Gomoku",
+        "start_url": "./index.html",
+        "scope": "./",
+        "display": "standalone"
+      }
+    }
+  ]
+}
