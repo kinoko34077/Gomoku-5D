@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyBoard, makeMove, checkWin, evaluateLineWin, checkSimulatedMoveWin, createSimulatedMoveWinPredicate } from './gameLogic';
+import { createEmptyBoard, makeMove, checkWin, evaluateLineWin, checkSimulatedMoveWin, createSimulatedMoveWinPredicate, detectThreats } from './gameLogic';
 import { DEFAULT_GAME_SETTINGS, type Board, type GameSettings, type Player } from './types';
 
 const TEST_SETTINGS: GameSettings = {
@@ -423,5 +423,61 @@ describe('AI localized own-win predicate', () => {
     expect(terminal).toBeGreaterThan(0);
     expect(winningMoves).toBeGreaterThan(0);
     expect(losingMoves).toBeGreaterThan(0);
+  });
+});
+
+describe('Threat scan avoids work for impossible lines', () => {
+  it('stops after two empty cells when a five-cell line can no longer qualify', () => {
+    let reads = 0;
+    const board = createEmptyBoard(6).map(plane => plane.map(row => new Proxy(row, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^[0-9]+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    })));
+    expect(detectThreats(board, TEST_SETTINGS)).toEqual([]);
+    // 216 cells for streak pressure, then 392 valid lines × 2 cells.
+    expect(reads).toBe(1000);
+  });
+
+  it('preserves same-phase and both wraparound threats including a captured or empty cell', () => {
+    const cases = [
+      { phases: [3, 3, 3, 3, 3], player: 'white' as const, missingPhase: 2, type: 'phase_4' },
+      { phases: [8, 9, 0, 1, 2], player: 'black' as const, missingPhase: 9, type: 'xyz_4' },
+      { phases: [2, 1, 0, 9, 8], player: 'white' as const, missingPhase: null, type: 'xyz_4' },
+      { phases: [3, 3, 3, 3, 4], player: 'black' as const, missingPhase: 2, type: null },
+    ];
+    for (const fixture of cases) {
+      const board = createEmptyBoard(5);
+      const player = fixture.player;
+      const other = player === 'white' ? 'black' : 'white';
+      for (let x = 0; x < 5; x++) {
+        if (x === 2 && fixture.missingPhase === null) continue;
+        const owner = x === 2 ? other : player;
+        board[x][0][0] = {
+          phase: x === 2 ? fixture.missingPhase! : fixture.phases[x],
+          lastPlayer: owner,
+          streak: { white: owner === 'white' ? 1 : 0, black: owner === 'black' ? 1 : 0 },
+        };
+      }
+      const before = JSON.stringify(board);
+      for (const model of ['A', 'B'] as const) {
+        const actual = detectThreats(board, { ...settingsFor(model), boardSize: 5 });
+        if (fixture.type === null) {
+          expect(actual).toEqual([]);
+        } else {
+          const label = player === 'white' ? '白' : '黒';
+          expect(actual).toEqual([{
+            type: fixture.type,
+            player,
+            cells: [[0,0,0],[1,0,0],[2,0,0],[3,0,0],[4,0,0]],
+            description: fixture.type === 'phase_4'
+              ? label + 'が同位相の 4 連を作っています。'
+              : label + 'が位相階段の 4 連を作っています。',
+          }]);
+        }
+      }
+      expect(JSON.stringify(board)).toBe(before);
+    }
   });
 });
