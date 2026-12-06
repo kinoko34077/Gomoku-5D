@@ -322,6 +322,8 @@ export function detectThreats(board: Board, settings: GameSettings): Threat[] {
   const maxPhases = settings.maxPhases;
   const threats: Threat[] = [];
   const seenThreats = new Set<string>();
+  const lineCells: CellState[] = [];
+  const requiredOwned = lineLength - 1;
 
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
@@ -356,22 +358,36 @@ export function detectThreats(board: Board, settings: GameSettings): Threat[] {
           const endZ = z + (lineLength - 1) * dz;
           if (isOutOfBounds(endX, endY, endZ, size)) continue;
 
-          const lineCoords: Coordinate[] = [];
-          const cells: CellState[] = [];
+          let whiteCount = 0;
+          let blackCount = 0;
+          let whiteMissing = -1;
+          let blackMissing = -1;
           for (let i = 0; i < lineLength; i++) {
-            const coord: Coordinate = [x + i * dx, y + i * dy, z + i * dz];
-            lineCoords.push(coord);
-            cells.push(board[coord[0]][coord[1]][coord[2]]);
+            const cell = board[x + i * dx][y + i * dy][z + i * dz];
+            lineCells[i] = cell;
+            if (cell.lastPlayer === 'white') whiteCount++;
+            else whiteMissing = i;
+            if (cell.lastPlayer === 'black') blackCount++;
+            else blackMissing = i;
+
+            const remaining = lineLength - i - 1;
+            if (whiteCount + remaining < requiredOwned &&
+                blackCount + remaining < requiredOwned) break;
           }
 
-          for (const player of ['white', 'black'] as const) {
-            const ownedCount = cells.filter(cell => cell.lastPlayer === player).length;
-            if (ownedCount !== lineLength - 1) continue;
+          // A partial scan cannot meet either count; only fully read lines
+          // can use the scratch cells below.
+          if (whiteCount !== requiredOwned && blackCount !== requiredOwned) continue;
 
-            const missingIndex = cells.findIndex(cell => cell.lastPlayer !== player);
+          let lineCoords: Coordinate[] | undefined;
+          for (const player of ['white', 'black'] as const) {
+            const ownedCount = player === 'white' ? whiteCount : blackCount;
+            if (ownedCount !== requiredOwned) continue;
+
+            const missingIndex = player === 'white' ? whiteMissing : blackMissing;
             if (missingIndex === -1) continue;
 
-            const phases = cells.map((cell, index) =>
+            const phases = lineCells.map((cell, index) =>
               index === missingIndex ? getNextPhaseForThreatCell(cell, maxPhases) : cell.phase,
             );
 
@@ -380,6 +396,8 @@ export function detectThreats(board: Board, settings: GameSettings): Threat[] {
             if (!allSamePhase && !sequentialPhase) continue;
 
             const threatType = allSamePhase ? 'phase_4' : 'xyz_4';
+            lineCoords ??= Array.from({ length: lineLength }, (_, i): Coordinate =>
+              [x + i * dx, y + i * dy, z + i * dz]);
             const key = `${threatType}:${player}:${lineCoords.map(coord => coord.join(',')).join('|')}`;
             if (seenThreats.has(key)) continue;
 
